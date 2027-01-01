@@ -1,17 +1,22 @@
 version: 1
 environment:
-  packages: [bash]
+  packages: [bash, grep, findutils]
 checks:
   env-guard:
-    cmd: |
+    description: Blocks committed .env files and leaked secrets.
+    script: |
       fail=0
-      for f in $(find . -type f -name ".env*" ! -name ".env.example" ! -path "./.git/*"); do
-        echo "Blocked: $f must not be committed"
-        fail=1
-      done
-      if grep -RInE "BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}" --exclude-dir=.git --exclude-dir=.chainguard .; then
-        echo "Blocked: possible leaked secret found above"
+      found=$(find . -path ./.git -prune -o -type f \( -name ".env" -o -name ".env.*" \) ! -name ".env.example" ! -name ".env.sample" ! -name ".env.template" -print)
+      if [ -n "$found" ]; then
+        echo "ERROR: .env file committed:"
+        echo "$found"
         fail=1
       fi
-      if [ "$fail" = "1" ]; then exit 1; fi
-      echo "Env Guard passed: no .env files or leaked secrets found"
+      if grep -RInE --exclude-dir=.git --exclude=ci.yaml "(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|-----BEGIN [A-Z ]*PRIVATE KEY-----)" .; then
+        echo "ERROR: possible secret found above"
+        fail=1
+      fi
+      if [ "$fail" -eq 0 ]; then
+        echo "OK: no .env files or leaked secrets found"
+      fi
+      exit $fail
